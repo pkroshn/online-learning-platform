@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { 
@@ -6,10 +6,12 @@ import {
   ClockIcon,
   UserIcon,
   CurrencyDollarIcon,
-  CheckCircleIcon
+  CheckCircleIcon,
+  CreditCardIcon
 } from '@heroicons/react/24/outline';
 import { fetchCourseById, selectCurrentCourse, selectCoursesLoading } from '../../store/slices/coursesSlice';
 import { enrollInCourse, selectEnrollmentsLoading } from '../../store/slices/enrollmentsSlice';
+import { paymentAPI } from '../../utils/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 
 const CourseDetailPage = () => {
@@ -18,6 +20,7 @@ const CourseDetailPage = () => {
   const course = useSelector(selectCurrentCourse);
   const coursesLoading = useSelector(selectCoursesLoading);
   const enrollmentLoading = useSelector(selectEnrollmentsLoading);
+  const [buyLoading, setBuyLoading] = useState(false);
 
   useEffect(() => {
     if (id) {
@@ -27,6 +30,50 @@ const CourseDetailPage = () => {
 
   const handleEnroll = () => {
     dispatch(enrollInCourse(id));
+  };
+
+  const handleBuyCourse = async () => {
+    if (!course || course.price <= 0) return;
+    
+    setBuyLoading(true);
+    try {
+      const response = await paymentAPI.createCheckoutSession(course.id);
+      if (response.data.success && response.data.data.sessionUrl) {
+        // Check if this is an existing payment session
+        if (response.data.data.message && response.data.data.message.includes('already exists')) {
+          // Show confirmation dialog for existing payment
+          const shouldContinue = window.confirm(
+            'You have a payment in progress for this course. Would you like to continue with your existing payment?'
+          );
+          
+          if (shouldContinue) {
+            // Redirect to existing Stripe checkout session
+            window.location.href = response.data.data.sessionUrl;
+          } else {
+            // User wants to cancel existing payment and start fresh
+            try {
+              await paymentAPI.cancelPendingPayment(course.id);
+              // Retry creating a new checkout session
+              const newResponse = await paymentAPI.createCheckoutSession(course.id);
+              if (newResponse.data.success && newResponse.data.data.sessionUrl) {
+                window.location.href = newResponse.data.data.sessionUrl;
+              }
+            } catch (cancelError) {
+              console.error('Error canceling pending payment:', cancelError);
+              alert('Failed to cancel existing payment. Please try again.');
+            }
+          }
+        } else {
+          // New payment session - redirect to Stripe checkout
+          window.location.href = response.data.data.sessionUrl;
+        }
+      }
+    } catch (error) {
+      console.error('Error creating checkout session:', error);
+      // Error handling is done by the API interceptor
+    } finally {
+      setBuyLoading(false);
+    }
   };
 
   const getLevelBadgeClass = (level) => {
@@ -95,15 +142,35 @@ const CourseDetailPage = () => {
             </div>
           </div>
 
-          {/* Enrollment Button */}
+          {/* Enrollment/Purchase Buttons */}
           <div className="flex items-center justify-between">
-            <div>
+            <div className="flex items-center space-x-4">
               {course.isEnrolled ? (
                 <span className="flex items-center text-green-600 font-medium">
                   <CheckCircleIcon className="h-5 w-5 mr-2" />
                   Already Enrolled
                 </span>
+              ) : course.price > 0 ? (
+                // Paid course - show Buy Course button
+                <button
+                  onClick={handleBuyCourse}
+                  disabled={buyLoading}
+                  className="btn-primary btn-lg flex items-center"
+                >
+                  {buyLoading ? (
+                    <>
+                      <LoadingSpinner size="sm" />
+                      Processing...
+                    </>
+                  ) : (
+                    <>
+                      <CreditCardIcon className="h-5 w-5 mr-2" />
+                      Buy Course - ${course.price}
+                    </>
+                  )}
+                </button>
               ) : (
+                // Free course - show Enroll Now button
                 <button
                   onClick={handleEnroll}
                   disabled={enrollmentLoading}
@@ -115,7 +182,7 @@ const CourseDetailPage = () => {
                       Enrolling...
                     </>
                   ) : (
-                    'Enroll Now'
+                    'Enroll Now - Free'
                   )}
                 </button>
               )}
