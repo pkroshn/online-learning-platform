@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useSelector, useDispatch } from 'react-redux';
 import { 
@@ -10,9 +10,11 @@ import {
   CalendarIcon,
   DocumentTextIcon,
   ListBulletIcon,
-  LightBulbIcon
+  LightBulbIcon,
+  VideoCameraIcon
 } from '@heroicons/react/24/outline';
 import LoadingSpinner from '../common/LoadingSpinner';
+import VideoUploadForm from './VideoUploadForm';
 import { selectAvailableCurrencies, selectDefaultCurrency } from '../../store/slices/settingsSlice';
 import { selectInstructors, selectInstructorsLoading, fetchInstructors } from '../../store/slices/usersSlice';
 
@@ -28,6 +30,8 @@ const CourseForm = ({
   const defaultCurrency = useSelector(selectDefaultCurrency);
   const instructors = useSelector(selectInstructors);
   const instructorsLoading = useSelector(selectInstructorsLoading);
+  const [videos, setVideos] = useState([]);
+  const [showVideoSection, setShowVideoSection] = useState(false);
   const {
     register,
     handleSubmit,
@@ -86,6 +90,12 @@ const CourseForm = ({
           : course.syllabus || '',
         isActive: course.isActive !== false
       });
+      
+      // Load existing videos if available
+      if (course.videos && Array.isArray(course.videos)) {
+        setVideos(course.videos);
+        setShowVideoSection(true);
+      }
     }
   }, [course, mode, reset]);
 
@@ -103,7 +113,8 @@ const CourseForm = ({
         : [],
       syllabus: data.syllabus 
         ? data.syllabus.split('\n').filter(item => item.trim()) 
-        : []
+        : [],
+      videos: videos // Include videos in form submission
     };
 
     onSubmit(processedData);
@@ -412,6 +423,51 @@ const CourseForm = ({
         />
         <p className="text-xs text-gray-500 mt-1">Enter each topic or module on a separate line</p>
         {errors.syllabus && <p className="form-error">{errors.syllabus.message}</p>}
+      </div>
+
+      {/* Video Management */}
+      <div className="bg-gray-50 p-4 rounded-lg">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-lg font-medium text-gray-900 flex items-center">
+            <VideoCameraIcon className="h-5 w-5 mr-2" />
+            Course Videos
+          </h3>
+          <button
+            type="button"
+            onClick={() => setShowVideoSection(!showVideoSection)}
+            className="text-sm text-blue-600 hover:text-blue-800 font-medium"
+          >
+            {showVideoSection ? 'Hide Videos' : 'Manage Videos'}
+          </button>
+        </div>
+        
+        {showVideoSection && (
+          <VideoUploadForm
+            videos={videos}
+            onVideosChange={setVideos}
+            maxVideos={20}
+            maxFileSize={500 * 1024 * 1024} // 500MB
+            allowedTypes={['video/mp4', 'video/webm', 'video/ogg', 'video/avi', 'video/mov']}
+          />
+        )}
+        
+        {videos.length > 0 && (
+          <div className="mt-4 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-blue-900 dark:text-blue-200">
+                  {videos.length} video{videos.length !== 1 ? 's' : ''} added
+                </p>
+                <p className="text-xs text-blue-700 dark:text-blue-300">
+                  Total duration: {Math.floor(videos.reduce((acc, video) => acc + (video.duration || 0), 0) / 60)} minutes
+                </p>
+              </div>
+              <div className="text-xs text-blue-600 dark:text-blue-400">
+                {videos.filter(v => v.is_active).length} active
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Status */}
