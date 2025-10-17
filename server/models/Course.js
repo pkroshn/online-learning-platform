@@ -1,7 +1,33 @@
-const { DataTypes } = require('sequelize');
+'use strict';
+const { Model, DataTypes } = require('sequelize');
 const { sequelize } = require('../config/database');
 
-const Course = sequelize.define('Course', {
+class Course extends Model {
+  static associate(models) {
+    // A Course has many Videos
+    Course.hasMany(models.Video, {
+      foreignKey: 'course_id',
+      as: 'videos',
+      onDelete: 'CASCADE'
+    });
+  }
+
+  // Instance methods
+  async getEnrollmentCount() {
+    const Enrollment = require('./Enrollment');
+    return await Enrollment.count({
+      where: { courseId: this.id, status: 'active' }
+    });
+  }
+
+  async hasAvailableSlots() {
+    if (!this.maxStudents) return true;
+    const enrollmentCount = await this.getEnrollmentCount();
+    return enrollmentCount < this.maxStudents;
+  }
+}
+
+Course.init({
   id: {
     type: DataTypes.INTEGER,
     primaryKey: true,
@@ -32,14 +58,14 @@ const Course = sequelize.define('Course', {
   },
   instructor: {
     type: DataTypes.STRING(100),
-    allowNull: true, // Made nullable since we're adding instructorId
+    allowNull: true,
     validate: {
       len: [2, 100]
     }
   },
   instructorId: {
     type: DataTypes.INTEGER,
-    allowNull: true, // Will be required in future, but optional for migration
+    allowNull: true,
     references: {
       model: 'users',
       key: 'id'
@@ -116,8 +142,34 @@ const Course = sequelize.define('Course', {
   endDate: {
     type: DataTypes.DATE,
     allowNull: true
+  },
+  // ===== NEW VIDEO-RELATED FIELDS =====
+  total_duration: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    defaultValue: 0,
+    validate: {
+      min: 0
+    }
+  },
+  video_count: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    defaultValue: 0,
+    validate: {
+      min: 0
+    }
+  },
+  preview_video_url: {
+    type: DataTypes.STRING(500),
+    allowNull: true,
+    validate: {
+      len: [0, 500]
+    }
   }
 }, {
+  sequelize,
+  modelName: 'Course',
   tableName: 'courses',
   validate: {
     endDateAfterStartDate() {
@@ -127,19 +179,5 @@ const Course = sequelize.define('Course', {
     }
   }
 });
-
-// Instance methods
-Course.prototype.getEnrollmentCount = async function() {
-  const Enrollment = require('./Enrollment');
-  return await Enrollment.count({
-    where: { courseId: this.id, status: 'active' }
-  });
-};
-
-Course.prototype.hasAvailableSlots = async function() {
-  if (!this.maxStudents) return true;
-  const enrollmentCount = await this.getEnrollmentCount();
-  return enrollmentCount < this.maxStudents;
-};
 
 module.exports = Course;
